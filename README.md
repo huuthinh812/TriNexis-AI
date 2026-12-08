@@ -1,13 +1,11 @@
 # TriNexis-AI
 
-TriNexis-AI là phần lõi RAG (Retrieval-Augmented Generation) được tách ra từ [kotaemon](https://github.com/Cinnamon/kotaemon) của Cinnamon. Repo giữ lại những phần quyết định chất lượng câu trả lời: xử lý dữ liệu đầu vào, lưu trữ và truy xuất, các prompt template dùng để hỏi đáp, và cơ chế registry nạp LLM, embedding, reranker, reasoning pipeline từ file cấu hình. Giao diện Gradio (các trang chat, settings, login, quản lý model) đã được lược bỏ.
-
-Mục tiêu của repo là làm nền để đọc hiểu, tùy biến và tích hợp pipeline RAG vào sản phẩm khác mà không phải kéo theo toàn bộ ứng dụng web.
+TriNexis-AI là ứng dụng hỏi đáp trên tài liệu dựa trên RAG (Retrieval-Augmented Generation), xây từ mã nguồn [kotaemon](https://github.com/Cinnamon/kotaemon) của Cinnamon. Repo chứa đủ mã nguồn của kotaemon, gồm cả giao diện web Gradio (Chat, Files, Resources, Settings). README này giải thích các phần quyết định chất lượng câu trả lời: xử lý dữ liệu đầu vào, lưu trữ và truy xuất, các prompt template dùng để hỏi đáp, và cơ chế registry nạp LLM, embedding, reranker, reasoning pipeline từ file cấu hình. README gốc của kotaemon (tiếng Anh) được giữ ở [README.kotaemon.md](README.kotaemon.md).
 
 ## Mục lục
 
 1. [Cấu trúc repo](#cấu-trúc-repo)
-2. [Cài đặt](#cài-đặt)
+2. [Cài đặt và chạy](#cài-đặt-và-chạy)
 3. [Tổng quan kiến trúc](#tổng-quan-kiến-trúc)
 4. [Luồng indexing: từ file thô đến chunk đã embed](#luồng-indexing-từ-file-thô-đến-chunk-đã-embed)
 5. [Luồng hỏi đáp: từ câu hỏi đến câu trả lời có trích dẫn](#luồng-hỏi-đáp-từ-câu-hỏi-đến-câu-trả-lời-có-trích-dẫn)
@@ -22,12 +20,19 @@ Mục tiêu của repo là làm nền để đọc hiểu, tùy biến và tích
 
 ```
 TriNexis-AI/
+├── app.py                   # điểm chạy giao diện web (Gradio, cổng 7860)
+├── sso_app.py               # bản chạy có đăng nhập SSO
 ├── flowsettings.py          # registry trung tâm: store, LLM, embedding, reasoning, index
 ├── settings.yaml.example
-├── .env.example             # API key và tham số runtime
+├── .env.example             # mẫu API key và tham số runtime (chép thành .env)
+├── pyproject.toml, uv.lock  # cài bằng uv
+├── Dockerfile, launch.sh    # chạy bằng Docker
+├── scripts/                 # script cài và chạy cho Windows, macOS, Linux
+├── docs/                    # tài liệu và ảnh chụp giao diện
+├── templates/
 ├── LICENSE.txt              # Apache-2.0 (giữ nguyên từ kotaemon)
 └── libs/
-    ├── kotaemon/            # thư viện lõi, không phụ thuộc UI
+    ├── kotaemon/            # thư viện lõi, không phụ thuộc UI (kèm tests/)
     │   └── kotaemon/
     │       ├── base/        # BaseComponent, Document, RetrievedDocument, message types
     │       ├── loaders/     # PDF, DOCX, XLSX, HTML, OCR, Docling, Azure DI, Adobe, PaddleOCR, web
@@ -44,14 +49,16 @@ TriNexis-AI/
     │       ├── rerankings/
     │       ├── storages/        # docstore (LanceDB, Elasticsearch, file) + vectorstore (Chroma, LanceDB, Milvus, Qdrant)
     │       └── agents/          # ReAct, ReWOO và tool
-    └── ktem/                # lớp ứng dụng: registry, index, reasoning
+    └── ktem/                # lớp ứng dụng: giao diện, registry, index, reasoning
         └── ktem/
+            ├── main.py          # App: dựng các tab Chat, Files, Resources, Settings
             ├── app.py           # BaseApp: nạp reasoning, extension, index manager
+            ├── pages/           # các trang Gradio (chat, settings, login, resources)
             ├── components.py    # ModelPool, get_docstore, get_vectorstore, dict `reasonings`
             ├── settings.py      # SettingGroup / SettingItem (namespace settings)
             ├── extension_protocol.py
             ├── db/              # SQLModel engine và bảng
-            ├── llms/ embeddings/ rerankings/ mcp/   # manager + bảng DB (đã bỏ ui.py)
+            ├── llms/ embeddings/ rerankings/ mcp/   # manager, bảng DB và ui.py quản lý model
             ├── index/
             │   ├── manager.py   # IndexManager
             │   ├── base.py      # BaseIndex
@@ -63,11 +70,11 @@ TriNexis-AI/
             └── utils/
 ```
 
-Những phần có trong kotaemon gốc nhưng không đưa sang đây: `ktem/pages/` (toàn bộ trang Gradio), `ktem/main.py`, các file `ui.py` của llms/embeddings/rerankings/mcp, `ktem/index/ui.py`, thư mục `docs/`, `scripts/`, `templates/`, CI, Dockerfile và test. Tên package `kotaemon` và `ktem` được giữ nguyên để import trong code không bị gãy.
+## Cài đặt và chạy
 
-## Cài đặt
+Nên dùng Python 3.10 đến 3.12 (file `.python-version` ghi 3.10). Một số thư viện phụ thuộc chưa hỗ trợ các bản Python mới hơn.
 
-Yêu cầu Python 3.10 trở lên.
+### Bước 1: tải mã nguồn và tạo môi trường
 
 ```bash
 git clone https://github.com/huuthinh812/TriNexis-AI.git
@@ -78,13 +85,42 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 
 pip install -e "libs/kotaemon[all]"
 pip install -e "libs/ktem"
-
-cp .env.example .env             # điền OPENAI_API_KEY hoặc key của nhà cung cấp khác
 ```
 
-`flowsettings.py` được đọc thông qua `theflow`. Khi chạy code từ thư mục gốc của repo, `theflow` sẽ tự tìm file này. Nếu chạy từ chỗ khác, đặt biến môi trường `THEFLOW_SETTINGS=flowsettings` và thêm thư mục gốc vào `PYTHONPATH`.
+Nếu dùng [uv](https://docs.astral.sh/uv/), có thể thay các lệnh trên bằng `uv sync --python 3.10` rồi kích hoạt `.venv`.
 
-Lưu ý: `ktem/pyproject.toml` vẫn khai báo `gradio` vì `ktem/app.py` và `ktem/index/file/ui.py` còn import nó. Nếu chỉ dùng thư viện lõi `kotaemon`, bạn có thể bỏ qua bước cài `ktem`.
+### Bước 2: điền API key
+
+```bash
+cp .env.example .env
+```
+
+Mở `.env` và thay `<YOUR_OPENAI_KEY>` ở dòng `OPENAI_API_KEY` bằng key thật. Nếu dùng model local qua Ollama, sửa `LOCAL_MODEL` và `LOCAL_MODEL_EMBEDDINGS`, rồi chọn model `ollama` làm mặc định trong tab Resources sau khi app chạy. File `.env` đã có trong `.gitignore` nên key sẽ không bị đẩy lên GitHub.
+
+Các giá trị trong `.env` chỉ được đọc vào database ở lần chạy đầu tiên. Nếu đổi key sau đó, sửa trực tiếp trong tab Resources, hoặc xóa thư mục `ktem_app_data` để app khởi tạo lại từ đầu (sẽ mất các file đã index).
+
+### Bước 3: chạy giao diện
+
+```bash
+python app.py
+```
+
+Trình duyệt sẽ tự mở `http://localhost:7860`. Quản lý người dùng bật sẵn (`KH_FEATURE_USER_MANAGEMENT=true`), tài khoản mặc định là `admin` / `admin`; đổi qua `KH_FEATURE_USER_MANAGEMENT_ADMIN` và `KH_FEATURE_USER_MANAGEMENT_PASSWORD` trong `.env`.
+
+Trên Windows có thể chạy `scripts\run_windows.bat` để script tự cài môi trường và khởi động app. Muốn xem PDF ngay trong trình duyệt, tải [pdf.js 4.0.379](https://github.com/mozilla/pdf.js/releases/download/v4.0.379/pdfjs-4.0.379-dist.zip) và giải nén vào `libs/ktem/ktem/assets/prebuilt`.
+
+### Giao diện
+
+| Tab | Chức năng |
+|---|---|
+| Chat | Hỏi đáp; cột trái chọn hội thoại, collection và upload nhanh; cột phải hiện nguồn trích dẫn và ảnh trang PDF |
+| Files | Upload và index file, xem danh sách file đã index, xóa hoặc index lại |
+| Resources | Quản lý LLM, embedding, reranker, collection (giao diện của registry mô tả ở phần sau) |
+| Settings | Retrieval settings (loader, số chunk, chế độ tìm kiếm, rerank), Reasoning settings (prompt, kiểu trích dẫn, ngôn ngữ) |
+
+Ảnh chụp các tab nằm trong [docs/images](docs/images), ví dụ [preview.png](docs/images/preview.png) và [retrieval-setting.png](docs/images/retrieval-setting.png).
+
+`flowsettings.py` được đọc thông qua `theflow`. Khi chạy từ thư mục gốc của repo, `theflow` tự tìm file này. Nếu chạy từ chỗ khác, đặt biến môi trường `THEFLOW_SETTINGS=flowsettings` và thêm thư mục gốc vào `PYTHONPATH`.
 
 ## Tổng quan kiến trúc
 
@@ -345,7 +381,7 @@ index.options.<index_id>.use_reranking
 
 ### 4. Ghép mọi thứ khi có một câu hỏi
 
-Khi có câu hỏi, lớp gọi (trước đây là trang chat của kotaemon) làm các bước sau:
+Khi người dùng gửi câu hỏi, `ChatPage.create_pipeline` trong `ktem/pages/chat/__init__.py` làm các bước sau:
 
 1. Lấy `reasoning_cls = reasonings[settings["reasoning.use"]]`.
 2. Với mỗi index được chọn, gọi `index.get_retriever_pipelines(settings, user_id, selected)`. `FileIndex` cắt các key `index.options.<id>.*`, gọi `DocumentRetrievalPipeline.get_pipeline(...)` để lấy embedding và reranker từ manager, rồi gắn `Source`, `Index`, `VS`, `DS` của chính collection đó vào retriever.
@@ -402,12 +438,11 @@ Xem đầy đủ trong [.env.example](.env.example). Các biến hay dùng:
 
 ## Giới hạn hiện tại
 
-- Repo không còn giao diện. `ktem/app.py` vẫn được giữ vì chứa logic đăng ký reasoning và extension, nhưng phần dựng trang Gradio (`ktem/pages`, `ktem/main.py`) đã bị bỏ. Muốn chạy bản có UI, dùng kotaemon gốc.
-- `FileIndex` vẫn import `ktem/index/file/ui.py` (lazy import trong `_setup_file_selector_ui_cls` và `_setup_file_index_ui_cls`), nên `gradio` vẫn là dependency của `ktem`.
-- Các bảng SQL (`Source`, `Index`, bảng model) được tạo qua SQLModel với `KH_DATABASE` (mặc định SQLite trong `ktem_app_data/user_data/sql.db`). Code headless cần tự khởi tạo `IndexManager` hoặc tạo bảng trước khi index.
-- Repo chưa có test riêng. Test gốc của kotaemon không được chép sang.
-- Code chưa được chạy thử sau khi tách. Danh sách module được chọn dựa trên phân tích import tĩnh, đủ để các module backend import lẫn nhau, nhưng chưa có lần chạy end-to-end nào trên repo này.
+- Mã nguồn giống kotaemon gốc, chưa có chỉnh sửa riêng cho TriNexis.
+- `AddQueryContextPipeline` (viết lại truy vấn từ lịch sử chat) đang bị comment trong `FullQAPipeline.retrieve`, nên câu hỏi được dùng nguyên văn để tìm kiếm.
+- Key của Claude và Groq phải sửa trực tiếp trong `flowsettings.py` hoặc trong tab Resources, không đọc từ `.env`.
+- Mặc định mọi dữ liệu (SQLite, docstore, vectorstore, file upload) nằm trong `ktem_app_data/`. Thư mục này nằm trong `.gitignore`.
 
 ## Bản quyền
 
-Mã nguồn trong `libs/` lấy từ [Cinnamon/kotaemon](https://github.com/Cinnamon/kotaemon) và giữ giấy phép Apache License 2.0 (xem [LICENSE.txt](LICENSE.txt)). Các thay đổi trong repo này gồm việc chọn lọc module, bỏ phần UI và viết lại tài liệu.
+Mã nguồn lấy từ [Cinnamon/kotaemon](https://github.com/Cinnamon/kotaemon) và giữ giấy phép Apache License 2.0 (xem [LICENSE.txt](LICENSE.txt)). README này là tài liệu viết thêm cho TriNexis-AI.
