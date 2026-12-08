@@ -7,14 +7,15 @@ function onBlockLoad() {
     var old_width = null;
     var old_left = null;
     var expanded = false;
+    var previewTrigger = null;
 
     modal.id = "pdf-modal";
     modal.className = "modal";
     modal.innerHTML = `
             <div class="modal-content">
               <div class="modal-header">
-                <span class="close" id="modal-close">&times;</span>
-                <span class="close" id="modal-expand">&#x26F6;</span>
+                <button type="button" class="close" id="modal-close" aria-label="Close PDF preview">&times;</button>
+                <button type="button" class="close" id="modal-expand" aria-label="Expand PDF preview" aria-pressed="false">&#x26F6;</button>
               </div>
               <div class="modal-body">
                 <pdfjs-viewer-element id="pdf-viewer" viewer-path="GR_FILE_ROOT_PATH/file=PDFJS_PREBUILT_DIR" locale="en" phrase="true">
@@ -31,18 +32,21 @@ function onBlockLoad() {
       }
       var scrollableDiv = document.getElementById("chat-info-panel");
       scrollableDiv.scrollTop = infor_panel_scroll_pos;
+      if (expanded) modal.querySelector("#modal-expand").click();
+      previewTrigger?.focus();
     };
 
     modal.querySelector("#modal-expand").onclick = function () {
       expanded = !expanded;
+      this.setAttribute("aria-pressed", String(expanded));
       if (expanded) {
         old_position = modal.style.position;
         old_left = modal.style.left;
         old_width = modal.style.width;
 
         modal.style.position = "fixed";
-        modal.style.width = "70%";
-        modal.style.left = "15%";
+        modal.style.width = "min(100%, 1000px)";
+        modal.style.left = "max(0px, calc((100vw - 1000px) / 2))";
         modal.style.height = "100dvh";
       } else {
         modal.style.position = old_position;
@@ -50,6 +54,11 @@ function onBlockLoad() {
         modal.style.left = old_left;
         modal.style.height = "85dvh";
       }
+    };
+
+    globalThis.focusPdfPreview = (trigger) => {
+      previewTrigger = trigger;
+      modal.querySelector("#modal-close").focus();
     };
   };
 
@@ -83,11 +92,13 @@ function onBlockLoad() {
   }
 
   globalThis.compareText = (search_phrases, page_label) => {
-    var iframe = document.querySelector("#pdf-viewer").iframe;
+    var iframe = document.querySelector("#pdf-viewer")?.iframe;
+    if (!iframe) return;
     var innerDoc = iframe.contentDocument
       ? iframe.contentDocument
       : iframe.contentWindow.document;
 
+    if (!innerDoc) return;
     var renderedPages = innerDoc.querySelectorAll("div#viewer div.page");
     if (renderedPages.length == 0) {
       // if pages are not rendered yet, wait and try again
@@ -130,9 +141,12 @@ function onBlockLoad() {
     var target = event.currentTarget;
     var src = target.getAttribute("data-src");
     var page = target.getAttribute("data-page");
-    var search = target.getAttribute("data-search");
+    if (!TNX_PDFJS_AVAILABLE || !customElements.get("pdfjs-viewer-element")) {
+      window.open(src + "#page=" + encodeURIComponent(page), "_blank", "noopener");
+      return;
+    }
     var highlighted_spans =
-      target.parentElement.parentElement.querySelectorAll("mark");
+      target.closest("details")?.querySelectorAll("mark") || [];
 
     // Get text from highlighted spans
     var search_phrases = Array.from(highlighted_spans).map(
@@ -147,7 +161,7 @@ function onBlockLoad() {
 
     var pdfViewer = document.getElementById("pdf-viewer");
 
-    current_src = pdfViewer.getAttribute("src");
+    var current_src = pdfViewer.getAttribute("src");
     if (current_src != src) {
       pdfViewer.setAttribute("src", src);
     }
@@ -165,6 +179,7 @@ function onBlockLoad() {
       info_panel.style.display = "none";
     }
     scrollableDiv.scrollTop = 0;
+    focusPdfPreview(target);
 
     /* search for text inside PDF page */
     await sleep(500);

@@ -28,11 +28,12 @@ KH_SSO_ENABLED = getattr(flowsettings, "KH_SSO_ENABLED", False)
 DOWNLOAD_MESSAGE = "Start download"
 MAX_FILENAME_LENGTH = 20
 MAX_FILE_COUNT = 200
+FILE_TABLE_HEADERS = ["id", "File name", "Type", "Status"]
+FILE_TABLE_EMPTY = [["-", "No documents found", "", ""]]
 
 chat_input_focus_js = """
 function() {
-    let chatInput = document.querySelector("#chat-input textarea");
-    chatInput.focus();
+    globalThis.focusChatInput?.();
 }
 """
 
@@ -46,7 +47,26 @@ function() {
 """
 
 update_file_list_js = """
-function(file_list) {
+function updateMentions(file_list) {
+    var input_box = document.querySelector('#chat-input textarea');
+    if (!input_box) return;
+
+    if (typeof Tribute !== "function") {
+        const pending = input_box.kotaPendingMentionFiles !== undefined;
+        input_box.kotaPendingMentionFiles = file_list;
+        if (!pending) {
+            const script = document.getElementById("tnx-tribute-script");
+            script?.addEventListener("load", () => {
+                const files = input_box.kotaPendingMentionFiles;
+                delete input_box.kotaPendingMentionFiles;
+                if (input_box.isConnected && typeof Tribute === "function") {
+                    updateMentions(files);
+                }
+            }, { once: true });
+        }
+        return;
+    }
+
     var values = [{
         key: "web_search_label",
         value: "web_search_value",
@@ -57,11 +77,6 @@ function(file_list) {
             key: file_list[i][0],
             value: '"' + file_list[i][0] + '"',
         });
-    }
-
-    var input_box = document.querySelector('#chat-input textarea');
-    if (!input_box) {
-        return;
     }
 
     if (input_box.kotaTribute) {
@@ -193,7 +208,7 @@ class FileIndexPage(BasePage):
         self._supported_file_types = [
             each.strip() for each in self._supported_file_types_str.split(",")
         ]
-        self.selected_panel_false = "Selected file: (please select above)"
+        self.selected_panel_false = ""
         self.selected_panel_true = "Selected file: {name}"
         # TODO: on_building_ui is not correctly named if it's always called in
         # the constructor
@@ -221,32 +236,30 @@ class FileIndexPage(BasePage):
     def render_file_list(self):
         self.filter = gr.Textbox(
             value="",
-            label="Filter by name:",
-            info=(
-                "(1) Case-insensitive. "
-                "(2) Search with empty string to show all files."
-            ),
+            label="Search documents",
+            placeholder="Search by name…",
+            container=False,
         )
         self.file_list_state = gr.State(value=None)
         self.file_list = gr.DataFrame(
-            headers=[
-                "id",
-                "name",
-                "size",
-                "tokens",
-                "loader",
-                "date_created",
-            ],
-            column_widths=[0, 50, 8, 7, 15, 20],
+            value=FILE_TABLE_EMPTY,
+            headers=FILE_TABLE_HEADERS,
+            column_widths=[0, "61%", "13%", "26%"],
+            col_count=(4, "fixed"),
             interactive=False,
-            wrap=False,
+            wrap=True,
+            show_label=False,
             elem_id="file_list_view",
         )
 
-        with gr.Row():
+        self.selected_file_id = gr.State(value=None)
+        self.selected_panel = gr.Markdown(self.selected_panel_false)
+
+        with gr.Row(elem_classes=["tnx-file-toolbar"]):
 
             self.chat_button = gr.Button(
-                "Go to Chat",
+                "Ask about this file",
+                variant="primary",
                 visible=False,
             )
             self.is_zipped_state = gr.State(value=False)
@@ -264,24 +277,19 @@ class FileIndexPage(BasePage):
                 visible=False,
             )
 
-        with gr.Row() as self.selection_info:
-            self.selected_file_id = gr.State(value=None)
-            with gr.Column(scale=2):
-                self.selected_panel = gr.Markdown(self.selected_panel_false)
-
-        self.chunk_header = gr.Markdown(visible=False)
-        with gr.Row() as self.chunk_toolbar:
+        with gr.Accordion("Document details", open=False, visible=False) as details:
+            self.document_details = details
+            self.file_metadata = gr.Markdown()
+            self.chunk_header = gr.Markdown(visible=False)
             self.chunk_type_filter = gr.Dropdown(
                 choices=["all", "text", "table", "image", "thumbnail"],
                 value="all",
                 label="Chunk type",
-                show_label=False,
-                scale=1,
                 visible=False,
             )
-        self.chunks = gr.HTML(visible=False)
+            self.chunks = gr.HTML(visible=False)
 
-        with gr.Accordion("Advance options", open=False):
+        with gr.Accordion("Library options", open=False):
             with gr.Row():
                 if not KH_SSO_ENABLED:
                     self.download_all_button = gr.DownloadButton(
@@ -350,9 +358,9 @@ class FileIndexPage(BasePage):
 
     def on_building_ui(self):
         """Build the UI of the app"""
-        with gr.Row():
-            with gr.Column(scale=1):
-                with gr.Column() as self.upload:
+        with gr.Row(elem_classes=["tnx-file-library"]):
+            with gr.Column(min_width=0, elem_classes=["tnx-file-upload"]):
+                with gr.Accordion("Add documents", open=False) as self.upload:
                     with gr.Tab("Upload Files"):
                         self.files = File(
                             file_types=self._supported_file_types,
@@ -361,28 +369,26 @@ class FileIndexPage(BasePage):
                             show_label=False,
                         )
 
-                        msg = self.upload_instruction()
-                        if msg:
-                            gr.Markdown(msg)
-
                     with gr.Tab("Use Web Links"):
                         self.urls = gr.Textbox(
                             label="Input web URLs",
-                            lines=8,
+                            info="One link per line",
+                            lines=4,
                         )
-                        gr.Markdown("(separated by new line)")
 
                     with gr.Accordion("Advanced indexing options", open=False):
-                        with gr.Row():
-                            self.reindex = gr.Checkbox(
-                                value=False, label="Force reindex file", container=False
-                            )
+                        self.reindex = gr.Checkbox(
+                            value=False, label="Force reindex file", container=False
+                        )
+                        msg = self.upload_instruction()
+                        if msg:
+                            gr.Markdown(msg)
 
                     self.upload_button = gr.Button(
                         "Upload and Index", variant="primary"
                     )
 
-            with gr.Column(scale=4):
+            with gr.Column(min_width=0, elem_classes=["tnx-file-main"]):
                 with gr.Column(visible=False) as self.upload_progress_panel:
                     gr.Markdown("## Upload Progress")
                     with gr.Row():
@@ -531,9 +537,20 @@ class FileIndexPage(BasePage):
 
         return header_md, "".join(chunks_html)
 
-    def file_selected(self, file_id):
+    def file_selected(self, file_id, file_list):
         visible = file_id is not None
         header_md, chunk_html = self._build_chunk_panel(file_id)
+        file = next((item for item in (file_list or []) if item["id"] == file_id), None)
+        metadata = ""
+        if file:
+            metadata = "\n".join(
+                [
+                    f"- Size: {file['size']}",
+                    f"- Added: {file['date_created']}",
+                    f"- Loader: {file['loader']}",
+                    f"- Tokens: {file['tokens']}",
+                ]
+            )
         return (
             gr.update(value=chunk_html, visible=visible),
             gr.update(visible=visible),
@@ -544,6 +561,8 @@ class FileIndexPage(BasePage):
             gr.update(
                 value="all", visible=visible
             ),  # reset the filter to all when a file is selected
+            gr.update(visible=visible, open=False),
+            metadata,
         )
 
     def delete_event(self, file_id):
@@ -673,7 +692,8 @@ class FileIndexPage(BasePage):
             self.delete_event(file_id)
 
     def set_file_id_selector(self, selected_file_id):
-        return [selected_file_id, "select", gr.Tabs(selected="chat-tab")]
+        files = [selected_file_id] if selected_file_id else []
+        return [files, "select", gr.Tabs(selected="chat-tab")]
 
     def show_delete_all_confirm(self, file_list):
         # when the list of files is empty it shows a single line with id equal to -
@@ -743,8 +763,11 @@ class FileIndexPage(BasePage):
 
                     quickUploadedEvent = (
                         quickUploadedEvent.success(
-                            fn=lambda x: x,
-                            inputs=self.quick_upload_state,
+                            fn=self.keep_selected_sources,
+                            inputs=[
+                                self.quick_upload_state,
+                                self._app.chat_page._indices_input[1],
+                            ],
                             outputs=self._app.chat_page._indices_input[1],
                         )
                         .then(
@@ -761,7 +784,7 @@ class FileIndexPage(BasePage):
                             fn=lambda: True,
                             inputs=None,
                             outputs=None,
-                            js=chat_input_focus_js_with_submit,
+                            js=chat_input_focus_js,
                         )
                     )
 
@@ -799,8 +822,11 @@ class FileIndexPage(BasePage):
                     quickURLUploadedEvent = quickURLUploadedEvent.then(**event)
 
                 quickURLUploadedEvent = quickURLUploadedEvent.success(
-                    fn=lambda x: x,
-                    inputs=self.quick_upload_state,
+                    fn=self.keep_selected_sources,
+                    inputs=[
+                        self.quick_upload_state,
+                        self._app.chat_page._indices_input[1],
+                    ],
                     outputs=self._app.chat_page._indices_input[1],
                 ).then(
                     fn=lambda: gr.update(value="Indexing completed."),
@@ -819,11 +845,21 @@ class FileIndexPage(BasePage):
                     fn=lambda: True,
                     inputs=None,
                     outputs=None,
-                    js=chat_input_focus_js_with_submit,
+                    js=(
+                        chat_input_focus_js_with_submit
+                        if KH_DEMO_MODE
+                        else chat_input_focus_js
+                    ),
                 )
 
         except Exception as e:
             print(e)
+
+    @staticmethod
+    def keep_selected_sources(new_ids, selected_files):
+        if KH_DEMO_MODE:
+            return new_ids
+        return list(dict.fromkeys([*(selected_files or []), *(new_ids or [])]))
 
     def on_register_events(self):
         """Register all events to the app"""
@@ -851,7 +887,7 @@ class FileIndexPage(BasePage):
             )
             .then(
                 fn=self.file_selected,
-                inputs=[self.selected_file_id],
+                inputs=[self.selected_file_id, self.file_list_state],
                 outputs=[
                     self.chunks,
                     self.deselect_button,
@@ -860,6 +896,8 @@ class FileIndexPage(BasePage):
                     self.chat_button,
                     self.chunk_header,
                     self.chunk_type_filter,
+                    self.document_details,
+                    self.file_metadata,
                 ],
                 show_progress="hidden",
             )
@@ -874,7 +912,7 @@ class FileIndexPage(BasePage):
             show_progress="hidden",
         ).then(
             fn=self.file_selected,
-            inputs=[self.selected_file_id],
+            inputs=[self.selected_file_id, self.file_list_state],
             outputs=[
                 self.chunks,
                 self.deselect_button,
@@ -883,6 +921,8 @@ class FileIndexPage(BasePage):
                 self.chat_button,
                 self.chunk_header,
                 self.chunk_type_filter,
+                self.document_details,
+                self.file_metadata,
             ],
             show_progress="hidden",
         )
@@ -1015,7 +1055,7 @@ class FileIndexPage(BasePage):
             show_progress="hidden",
         ).then(
             fn=self.file_selected,
-            inputs=[self.selected_file_id],
+            inputs=[self.selected_file_id, self.file_list_state],
             outputs=[
                 self.chunks,
                 self.deselect_button,
@@ -1024,6 +1064,8 @@ class FileIndexPage(BasePage):
                 self.chat_button,
                 self.chunk_header,
                 self.chunk_type_filter,
+                self.document_details,
+                self.file_metadata,
             ],
             show_progress="hidden",
         )
@@ -1065,11 +1107,12 @@ class FileIndexPage(BasePage):
             ],
         )
 
-        self.filter.submit(
+        self.filter.input(
             fn=self.list_file,
             inputs=[self._app.user_id, self.filter],
             outputs=[self.file_list_state, self.file_list],
             show_progress="hidden",
+            trigger_mode="always_last",
         )
 
         self.group_add_button.click(
@@ -1469,21 +1512,15 @@ class FileIndexPage(BasePage):
 
     def list_file(self, user_id, name_pattern=""):
         if user_id is None:
-            # not signed in
-            return [], pd.DataFrame.from_records(
-                [
-                    {
-                        "id": "-",
-                        "name": "-",
-                        "size": "-",
-                        "tokens": "-",
-                        "loader": "-",
-                        "date_created": "-",
-                    }
-                ]
-            )
+            return [], pd.DataFrame(FILE_TABLE_EMPTY, columns=FILE_TABLE_HEADERS)
 
         Source = self._index._resources["Source"]
+        Index = self._index._resources["Index"]
+        has_documents = (
+            select(Index.source_id)
+            .where(Index.source_id == Source.id, Index.relation_type == "document")
+            .exists()
+        )
         name_pattern = name_pattern.strip()
         if name_pattern:
             # Escape SQL LIKE metacharacters so user input is literal substring
@@ -1493,7 +1530,7 @@ class FileIndexPage(BasePage):
                 .replace("_", "\\_")
             )
         with Session(engine) as session:
-            statement = select(Source)
+            statement = select(Source, has_documents)
             if self._index.config.get("private", False):
                 statement = statement.where(Source.user == user_id)
             if name_pattern:
@@ -1509,28 +1546,26 @@ class FileIndexPage(BasePage):
                         each[0].note.get("tokens", "-"), suffix=""
                     ),
                     "loader": each[0].note.get("loader", "-"),
+                    "indexed": bool(each[1] or each[0].note.get("loader")),
                     "date_created": each[0].date_created.strftime("%Y-%m-%d %H:%M:%S"),
                 }
                 for each in session.execute(statement).all()
             ]
 
-        if results:
-            file_list = pd.DataFrame.from_records(results)
-        else:
-            file_list = pd.DataFrame.from_records(
-                [
-                    {
-                        "id": "-",
-                        "name": "-",
-                        "size": "-",
-                        "tokens": "-",
-                        "loader": "-",
-                        "date_created": "-",
-                    }
-                ]
-            )
+        rows = []
+        for file in results:
+            name = file["name"]
+            if name.startswith(("https://", "http://")):
+                file_type = "Web link"
+            else:
+                file_type = Path(name).suffix.lstrip(".").upper() or "Other"
+            state = "Indexed" if file["indexed"] else "Not indexed"
+            rows.append((file["id"], name, file_type, state))
 
-        return results, file_list
+        displayed_files = pd.DataFrame(
+            rows or FILE_TABLE_EMPTY, columns=FILE_TABLE_HEADERS
+        )
+        return results, displayed_files
 
     def list_file_names(self, file_list_state):
         if file_list_state:
@@ -1677,16 +1712,13 @@ class FileIndexPage(BasePage):
         return None
 
     def interact_file_list(self, list_files, ev: gr.SelectData):
-        if ev.value == "-" and ev.index[0] == 0:
-            gr.Info("No file is uploaded")
+        if not ev.selected or list_files.empty:
             return None, self.selected_panel_false
 
-        if not ev.selected:
+        file = list_files.iloc[ev.index[0]]
+        if file["id"] == "-":
             return None, self.selected_panel_false
-
-        return list_files["id"][ev.index[0]], self.selected_panel_true.format(
-            name=list_files["name"][ev.index[0]]
-        )
+        return file["id"], self.selected_panel_true.format(name=file["File name"])
 
     def interact_group_list(self, list_groups, ev: gr.SelectData):
         selected_id = ev.index[0]
@@ -1749,30 +1781,41 @@ class FileSelector(BasePage):
         self.on_building_ui()
 
     def default(self):
-        if self._app.f_user_management:
-            return "disabled", [], -1
-        return "disabled", [], 1
+        mode = "all" if self._index.id == 1 and not KH_DEMO_MODE else "disabled"
+        return mode, [], None
 
     def on_building_ui(self):
         default_mode, default_selector, user_id = self.default()
 
+        modes = [("Search All", "all"), ("Search In File(s)", "select")]
+        if not KH_DEMO_MODE:
+            modes.append(("No sources", "disabled"))
         self.mode = gr.Radio(
+            label="Document scope",
             value=default_mode,
-            choices=[
-                ("Search All", "all"),
-                ("Search In File(s)", "select"),
-            ],
+            choices=modes,
             container=False,
+            elem_classes=["tnx-scope-mode"],
         )
-        self.selector = gr.Dropdown(
-            label="Files",
-            value=default_selector,
-            choices=[],
-            multiselect=True,
-            container=False,
-            interactive=True,
-            visible=False,
-        )
+        if KH_DEMO_MODE:
+            self.selector = gr.Dropdown(
+                label="Files",
+                value=default_selector,
+                multiselect=True,
+                container=False,
+                interactive=True,
+                visible=False,
+            )
+        else:
+            self.selector = gr.CheckboxGroup(
+                label="Files",
+                value=default_selector,
+                show_label=False,
+                container=False,
+                interactive=True,
+                visible=default_mode != "disabled",
+                elem_classes=["tnx-source-list"],
+            )
         self.selector_user_id = gr.State(value=user_id)
         self.selector_choices = gr.JSON(
             value=[],
@@ -1781,10 +1824,18 @@ class FileSelector(BasePage):
 
     def on_register_events(self):
         self.mode.change(
-            fn=lambda mode, user_id: (gr.update(visible=mode == "select"), user_id),
-            inputs=[self.mode, self._app.user_id],
+            fn=self.sync_mode,
+            inputs=[self.mode, self.selector_choices, self._app.user_id],
             outputs=[self.selector, self.selector_user_id],
+            show_progress="hidden",
         )
+        if not KH_DEMO_MODE:
+            self.selector.input(
+                fn=lambda: "select",
+                outputs=self.mode,
+                queue=False,
+                show_progress="hidden",
+            )
         # attach special event for the first index
         if self._index.id == 1:
             self.selector_choices.change(
@@ -1796,6 +1847,23 @@ class FileSelector(BasePage):
 
     def as_gradio_component(self):
         return [self.mode, self.selector, self.selector_user_id]
+
+    def sync_mode(self, mode, options, user_id):
+        if KH_DEMO_MODE:
+            return gr.update(visible=mode == "select"), user_id
+        if mode == "all":
+            files = [
+                value for _, value in options if not str(value).startswith("[")
+            ]
+            return gr.update(value=files, visible=True), user_id
+        if mode == "disabled":
+            return gr.update(value=[], visible=False), user_id
+        return gr.update(visible=True), user_id
+
+    def restore_scope(self, saved, user_id):
+        mode, selected_files, _ = saved
+        selector, _, user_id = self.load_files(selected_files, mode, user_id)
+        return mode, selector, user_id
 
     def get_selected_ids(self, components):
         mode, selected, user_id = components[0], components[1], components[2]
@@ -1820,12 +1888,11 @@ class FileSelector(BasePage):
 
         return file_ids
 
-    def load_files(self, selected_files, user_id):
+    def load_files(self, selected_files, mode, user_id):
         options: list = []
-        available_ids = []
         if user_id is None:
             # not signed in
-            return gr.update(value=selected_files, choices=options), options
+            return gr.update(value=[], choices=options), options, user_id
 
         with Session(engine) as session:
             # get file list from Source table
@@ -1841,7 +1908,6 @@ class FileSelector(BasePage):
 
             results = session.execute(statement).all()
             for result in results:
-                available_ids.append(result[0].id)
                 options.append((result[0].name, result[0].id))
 
             # get group list from FileGroup table
@@ -1856,19 +1922,20 @@ class FileSelector(BasePage):
                     (f"group: '{item.name}'", json.dumps(item.data.get("files", [])))
                 )
 
-        if selected_files:
-            available_ids_set = set(available_ids)
-            selected_files = [
-                each for each in selected_files if each in available_ids_set
-            ]
-
-        return gr.update(value=selected_files, choices=options), options
+        available = {value for _, value in options}
+        if isinstance(selected_files, str):
+            selected_files = [selected_files]
+        files = [file for file in (selected_files or []) if file in available]
+        update, _ = self.sync_mode(mode, options, user_id)
+        update.setdefault("value", files)
+        update["choices"] = options
+        return update, options, user_id
 
     def _on_app_created(self):
         self._app.app.load(
             self.load_files,
-            inputs=[self.selector, self._app.user_id],
-            outputs=[self.selector, self.selector_choices],
+            inputs=[self.selector, self.mode, self._app.user_id],
+            outputs=[self.selector, self.selector_choices, self.selector_user_id],
         )
 
     def on_subscribe_public_events(self):
@@ -1876,8 +1943,10 @@ class FileSelector(BasePage):
             name=f"onFileIndex{self._index.id}Changed",
             definition={
                 "fn": self.load_files,
-                "inputs": [self.selector, self._app.user_id],
-                "outputs": [self.selector, self.selector_choices],
+                "inputs": [self.selector, self.mode, self._app.user_id],
+                "outputs": [
+                    self.selector, self.selector_choices, self.selector_user_id
+                ],
                 "show_progress": "hidden",
             },
         )
@@ -1887,8 +1956,10 @@ class FileSelector(BasePage):
                     name=event_name,
                     definition={
                         "fn": self.load_files,
-                        "inputs": [self.selector, self._app.user_id],
-                        "outputs": [self.selector, self.selector_choices],
+                        "inputs": [self.selector, self.mode, self._app.user_id],
+                        "outputs": [
+                            self.selector, self.selector_choices, self.selector_user_id
+                        ],
                         "show_progress": "hidden",
                     },
                 )

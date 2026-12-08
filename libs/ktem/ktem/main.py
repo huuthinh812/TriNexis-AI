@@ -1,6 +1,7 @@
 import gradio as gr
 from decouple import config
 from ktem.app import BaseApp
+from ktem.pages.brand import APP_HEADER_HTML
 from ktem.pages.chat import ChatPage
 from ktem.pages.help import HelpPage
 from ktem.pages.resources import ResourcesTab
@@ -26,7 +27,7 @@ def toggle_first_setup_visibility():
 
 
 class App(BaseApp):
-    """The main app of Kotaemon
+    """The main app of TriNexis-AI
 
     The main application contains app-level information:
         - setting state
@@ -43,7 +44,8 @@ class App(BaseApp):
         """Render the UI"""
         self._tabs = {}
 
-        with gr.Tabs() as self.tabs:
+        gr.HTML(APP_HEADER_HTML, elem_id="tnx-app-header")
+        with gr.Tabs(elem_id="tnx-workspace-tabs") as self.tabs:
             if self.f_user_management:
                 from ktem.pages.login import LoginPage
 
@@ -63,7 +65,7 @@ class App(BaseApp):
             if len(self.index_manager.indices) == 1:
                 for index in self.index_manager.indices:
                     with gr.Tab(
-                        f"{index.name}",
+                        "Files",
                         elem_id="indices-tab",
                         elem_classes=[
                             "fill-main-area-height",
@@ -73,6 +75,7 @@ class App(BaseApp):
                         id="indices-tab",
                         visible=not self.f_user_management and not KH_DEMO_MODE,
                     ) as self._tabs[f"{index.id}-tab"]:
+                        gr.HTML('<h1 class="tnx-page-title">Files</h1>')
                         page = index.get_index_page_ui()
                         setattr(self, f"_index_{index.id}", page)
             elif len(self.index_manager.indices) > 1:
@@ -83,6 +86,7 @@ class App(BaseApp):
                     id="indices-tab",
                     visible=not self.f_user_management and not KH_DEMO_MODE,
                 ) as self._tabs["indices-tab"]:
+                    gr.HTML('<h1 class="tnx-page-title">Files</h1>')
                     for index in self.index_manager.indices:
                         with gr.Tab(
                             index.name,
@@ -121,7 +125,9 @@ class App(BaseApp):
                 self.help_page = HelpPage(self)
 
         if KH_ENABLE_FIRST_SETUP:
-            with gr.Column(visible=False) as self.setup_page_wrapper:
+            with gr.Column(
+                visible=False, elem_id="tnx-setup"
+            ) as self.setup_page_wrapper:
                 self.setup_page = SetupPage(self)
 
     def on_subscribe_public_events(self):

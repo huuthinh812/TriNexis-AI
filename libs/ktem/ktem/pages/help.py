@@ -36,10 +36,13 @@ class HelpPage:
         self,
         app,
         doc_dir: str = settings.KH_DOC_DIR,
-        remote_content_url: str = "https://raw.githubusercontent.com/Cinnamon/kotaemon",
+        remote_content_url: str = (
+            "https://raw.githubusercontent.com/huuthinh812/TriNexis-AI"
+        ),
         app_version: str | None = settings.KH_APP_VERSION,
-        changelogs_cache_dir: str
-        | Path = (Path(settings.KH_APP_DATA_DIR) / "changelogs"),
+        changelogs_cache_dir: str | Path = (
+            Path(settings.KH_APP_DATA_DIR) / "changelogs"
+        ),
     ):
         self._app = app
         self.doc_dir = Path(doc_dir)
@@ -47,6 +50,7 @@ class HelpPage:
         self.app_version = app_version
         self.changelogs_cache_dir = Path(changelogs_cache_dir)
 
+        gr.HTML('<h1 class="tnx-page-title">Help</h1>')
         self.changelogs_cache_dir.mkdir(parents=True, exist_ok=True)
 
         about_md_dir = self.doc_dir / "about.md"
@@ -58,7 +62,7 @@ class HelpPage:
                 f"{self.remote_content_url}/v{self.app_version}/docs/about.md"
             )
         if about_md:
-            with gr.Accordion("About"):
+            with gr.Accordion("About", open=False):
                 if self.app_version:
                     about_md = f"Version: {self.app_version}\n\n{about_md}"
                 gr.Markdown(about_md)
@@ -67,7 +71,7 @@ class HelpPage:
             with gr.Accordion("Create Your Own Space"):
                 gr.Markdown(
                     "This is a demo with limited functionality. "
-                    "Use **Create space** button to install Kotaemon "
+                    "Use **Create space** button to install TriNexis-AI "
                     "in your own space with all features "
                     "(including upload and manage your private "
                     "documents securely)."
@@ -100,7 +104,7 @@ class HelpPage:
                     changelogs = fi.read()
             else:
                 release_url_base = (
-                    "https://api.github.com/repos/Cinnamon/kotaemon/releases"
+                    "https://api.github.com/repos/huuthinh812/TriNexis-AI/releases"
                 )
                 changelogs = download_changelogs(
                     release_url=f"{release_url_base}/tags/v{self.app_version}"
@@ -115,5 +119,5 @@ class HelpPage:
                     fi.write(changelogs)
 
             if changelogs:
-                with gr.Accordion(f"Changelogs (v{self.app_version})"):
+                with gr.Accordion(f"Changelogs (v{self.app_version})", open=False):
                     gr.Markdown(changelogs)

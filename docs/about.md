@@ -1,11 +1,6 @@
-# About Kotaemon
+# About TriNexis-AI
 
-An open-source tool for chatting with your documents. Built with both end users and
-developers in mind.
+An open-source tool for you to chat with your documents, built on top of [kotaemon](https://github.com/Cinnamon/kotaemon) (Apache-2.0).
 
-[Source Code](https://github.com/Cinnamon/kotaemon) |
-[HF Space](https://huggingface.co/spaces/cin-model/kotaemon-demo)
-
-[Installation Guide](https://cinnamon.github.io/kotaemon/) |
-[Developer Guide](https://cinnamon.github.io/kotaemon/development/) |
-[Feedback](https://github.com/Cinnamon/kotaemon/issues)
+[Source Code](https://github.com/huuthinh812/TriNexis-AI) |
+[Feedback](https://github.com/huuthinh812/TriNexis-AI/issues)

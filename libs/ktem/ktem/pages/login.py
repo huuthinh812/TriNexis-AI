@@ -1,26 +1,21 @@
 import hashlib
 
 import gradio as gr
-from ktem.app import BasePage
+from ktem.app import BASE_PATH, BasePage
 from ktem.db.models import User, engine
+from ktem.pages.landing import (
+    INVALID_LOGIN,
+    LOGIN_CARD_HEAD_HTML,
+    MISSING_LOGIN_FIELDS,
+    PASSWORD_TOGGLE_HTML,
+    introduction,
+    sign_in_art,
+)
 from ktem.pages.resources.user import create_user
 from sqlmodel import Session, select
+from theflow.settings import settings as flowsettings
 
-fetch_creds = """
-function() {
-    const username = getStorage('username', '')
-    const password = getStorage('password', '')
-    return [username, password, null];
-}
-"""
-
-signin_js = """
-function(usn, pwd) {
-    setStorage('username', usn);
-    setStorage('password', pwd);
-    return [usn, pwd];
-}
-"""
+KH_SSO_ENABLED = getattr(flowsettings, "KH_SSO_ENABLED", False)
 
 
 class LoginPage(BasePage):
@@ -32,19 +27,39 @@ class LoginPage(BasePage):
         self.on_building_ui()
 
     def on_building_ui(self):
-        gr.Markdown(f"# Welcome to {self._app.app_name}!")
-        self.usn = gr.Textbox(label="Username", visible=False)
-        self.pwd = gr.Textbox(label="Password", type="password", visible=False)
-        self.btn_login = gr.Button("Login", visible=False)
+        gr.HTML(introduction(BASE_PATH), elem_id="tnx-introduction")
+        with gr.Row(elem_id="tnx-login-shell"):
+            gr.HTML(sign_in_art(BASE_PATH), elem_id="tnx-login-visual")
+            with gr.Column(elem_id="tnx-login-card"):
+                gr.HTML(LOGIN_CARD_HEAD_HTML)
+                self.usn = gr.Textbox(
+                    label="Username",
+                    placeholder="Enter your username",
+                    max_lines=1,
+                    elem_id="tnx-login-usn",
+                )
+                with gr.Group(elem_id="tnx-password-field"):
+                    self.pwd = gr.Textbox(
+                        label="Password",
+                        type="password",
+                        placeholder="Enter your password",
+                        elem_id="tnx-login-pwd",
+                    )
+                    gr.HTML(
+                        PASSWORD_TOGGLE_HTML, elem_id="tnx-password-action"
+                    )
+                self.login_status = gr.HTML("", elem_id="tnx-login-status")
+                self.btn_login = gr.Button(
+                    "Login", variant="primary", elem_id="tnx-login-btn"
+                )
 
     def on_register_events(self):
         onSignIn = gr.on(
-            triggers=[self.btn_login.click, self.pwd.submit],
-            fn=self.login,
+            triggers=[self.btn_login.click, self.usn.submit, self.pwd.submit],
+            fn=self.submit_login,
             inputs=[self.usn, self.pwd],
-            outputs=[self._app.user_id, self.usn, self.pwd],
+            outputs=[self._app.user_id, self.usn, self.pwd, self.login_status],
             show_progress="hidden",
-            js=signin_js,
         ).then(
             self.toggle_login_visibility,
             inputs=[self._app.user_id],
@@ -61,12 +76,14 @@ class LoginPage(BasePage):
         )
 
     def _on_app_created(self):
+        if not KH_SSO_ENABLED:
+            return
+
         onSignIn = self._app.app.load(
             self.login,
             inputs=[self.usn, self.pwd],
             outputs=[self._app.user_id, self.usn, self.pwd],
             show_progress="hidden",
-            js=fetch_creds,
         ).then(
             self.toggle_login_visibility,
             inputs=[self._app.user_id],
@@ -85,6 +102,13 @@ class LoginPage(BasePage):
                 "show_progress": "hidden",
             },
         )
+
+    def submit_login(self, usn, pwd, request: gr.Request):
+        user_id, username, password = self.login(usn, pwd, request)
+        if user_id is not None:
+            return user_id, username, password, ""
+        message = INVALID_LOGIN if usn and pwd else MISSING_LOGIN_FIELDS
+        return user_id, username, password, f"<p>{message}</p>"
 
     def login(self, usn, pwd, request: gr.Request):
         try:
@@ -128,5 +152,4 @@ class LoginPage(BasePage):
                 if result:
                     return result[0].id, "", ""
 
-                gr.Warning("Invalid username or password")
                 return None, usn, pwd

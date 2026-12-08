@@ -72,7 +72,7 @@ TriNexis-AI/
 
 ## Cài đặt và chạy
 
-Nên dùng Python 3.10 đến 3.12 (file `.python-version` ghi 3.10). Một số thư viện phụ thuộc chưa hỗ trợ các bản Python mới hơn.
+Dùng Python 3.10 hoặc 3.11 (file `.python-version` ghi 3.10). Gói `llama-hub` mà kotaemon cần chỉ hỗ trợ Python dưới 3.12, nên với 3.12 trở lên lệnh `pip install` sẽ báo lỗi không tìm thấy phiên bản phù hợp. Trên Windows có thể tạo môi trường bằng `py -3.11 -m venv .venv`.
 
 ### Bước 1: tải mã nguồn và tạo môi trường
 
@@ -113,12 +113,36 @@ Trên Windows có thể chạy `scripts\run_windows.bat` để script tự cài 
 
 | Tab | Chức năng |
 |---|---|
-| Chat | Hỏi đáp; cột trái chọn hội thoại, collection và upload nhanh; cột phải hiện nguồn trích dẫn và ảnh trang PDF |
-| Files | Upload và index file, xem danh sách file đã index, xóa hoặc index lại |
+| Chat | Đặt câu hỏi, đính kèm tệp và chọn phạm vi tài liệu ngay cạnh ô nhập. Thanh bên mở lịch sử. Nút Nguồn tham chiếu xuất hiện khi có nội dung nguồn. |
+| Files | Tìm theo tên, xem loại và trạng thái tài liệu. Mở Thêm tài liệu để tải tệp hoặc nhập URL, chọn một tài liệu để xem chi tiết và thao tác. |
 | Resources | Quản lý LLM, embedding, reranker, collection (giao diện của registry mô tả ở phần sau) |
 | Settings | Retrieval settings (loader, số chunk, chế độ tìm kiếm, rerank), Reasoning settings (prompt, kiểu trích dẫn, ngôn ngữ) |
 
-Ảnh chụp các tab nằm trong [docs/images](docs/images), ví dụ [preview.png](docs/images/preview.png) và [retrieval-setting.png](docs/images/retrieval-setting.png).
+Nút EN | VI ở góc trên bên phải đổi ngôn ngữ của nhãn giao diện; lựa chọn được lưu trong trình duyệt. Ngôn ngữ của câu trả lời là một cài đặt riêng: Settings › Reasoning settings › Language.
+
+Phần giao diện riêng của TriNexis-AI nằm ở:
+
+| File | Nội dung |
+|---|---|
+| [ktem/pages/brand.py](libs/ktem/ktem/pages/brand.py) | Logo, phần giới thiệu ở trang đăng nhập, màn hình chat trống với câu hỏi gợi ý |
+| [ktem/assets/css/trinexis.css](libs/ktem/ktem/assets/css/trinexis.css) | Bảng màu sáng/tối, font Be Vietnam Pro, style cho header, thẻ, ô nhập, bong bóng chat |
+| [ktem/assets/js/i18n.js](libs/ktem/ktem/assets/js/i18n.js) | Nút EN/VI và từ điển nhãn giao diện |
+| [ktem/assets/js/main.js](libs/ktem/ktem/assets/js/main.js) | Điều khiển thanh bên, bảng nguồn, điều hướng và câu hỏi gợi ý |
+
+### Tài liệu mẫu để thử
+
+[samples/so-tay-nhan-vien.pdf](samples/so-tay-nhan-vien.pdf) là sổ tay nhân viên 6 trang của một công ty giả định, có cả đoạn văn và bảng. Upload ở tab Files rồi thử các câu hỏi sau ở tab Chat (chọn "Search All"):
+
+| Câu hỏi | Đáp án trong tài liệu |
+|---|---|
+| Nhân viên chính thức được nghỉ phép năm bao nhiêu ngày? | 12 ngày, cộng 1 ngày cho mỗi 5 năm thâm niên (trang 3) |
+| Làm việc 12 năm thì được bao nhiêu ngày phép? | 14 ngày (bảng ở trang 4) |
+| Làm thêm giờ vào ngày lễ được trả bao nhiêu? | 300% lương (bảng ở trang 2) |
+| Lương được trả vào ngày nào? | Ngày 5 hằng tháng (trang 5) |
+| Làm lộ dữ liệu khách hàng bị xử lý thế nào? | Lần đầu kéo dài nâng lương 6 tháng, tái phạm thì sa thải (trang 6) |
+| Mất laptop phải báo IT trong bao lâu? | Trong vòng 2 giờ (trang 6) |
+
+Muốn tạo lại file PDF: `.venv/Scripts/python samples/make_sample_pdf.py` (cần Edge hoặc Chrome).
 
 `flowsettings.py` được đọc thông qua `theflow`. Khi chạy từ thư mục gốc của repo, `theflow` tự tìm file này. Nếu chạy từ chỗ khác, đặt biến môi trường `THEFLOW_SETTINGS=flowsettings` và thêm thư mục gốc vào `PYTHONPATH`.
 

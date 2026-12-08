@@ -379,6 +379,13 @@ class FullQAPipeline(BaseReasoning):
         answer_pipeline.lang = SUPPORTED_LANGUAGE_MAP.get(
             settings["reasoning.lang"], "English"
         )
+        language_rule = (
+            f"Write the user-facing answer and headings in {answer_pipeline.lang}. "
+            "Preserve verbatim quotations and use the specified output markers."
+        )
+        answer_pipeline.system_prompt = "\n\n".join(
+            part for part in (answer_pipeline.system_prompt, language_rule) if part
+        )
 
         pipeline.add_query_context.llm = llm
         pipeline.add_query_context.n_last_interactions = settings[

@@ -10,6 +10,14 @@ from ktem.app import BasePage
 from ktem.components import reasonings
 from ktem.db.models import Conversation, engine
 from ktem.index.file.ui import File
+from ktem.pages.brand import (
+    CHAT_TOOLBAR_HTML,
+    SIDEBAR_HEADER_HTML,
+    SIDEBAR_NAV_HTML,
+    SOURCE_EMPTY_HTML,
+    SOURCE_HEADER_HTML,
+    t,
+)
 from ktem.reasoning.prompt_optimization.mindmap import MINDMAP_HTML_EXPORT_TEMPLATE
 from ktem.reasoning.prompt_optimization.suggest_conversation_name import (
     SuggestConvNamePipeline,
@@ -34,6 +42,7 @@ from ...utils import (
     prepare_llm_query,
 )
 from ...utils.commands import WEB_SEARCH_COMMAND
+from ...utils.lang import AUTO_LANGUAGE, resolve_question_language
 from ...utils.hf_papers import get_recommended_papers
 from ...utils.rate_limit import check_rate_limit
 from .chat_panel import ChatPanel
@@ -56,7 +65,6 @@ if KH_WEB_SEARCH_BACKEND:
 
 REASONING_LIMITS = 2 if KH_DEMO_MODE else 10
 DEFAULT_SETTING = "(default)"
-INFO_PANEL_SCALES = {True: 8, False: 4}
 DEFAULT_QUESTION = (
     "What is the summary of this document?"
     if not KH_DEMO_MODE
@@ -65,8 +73,7 @@ DEFAULT_QUESTION = (
 
 chat_input_focus_js = """
 function() {
-    let chatInput = document.querySelector("#chat-input textarea");
-    chatInput.focus();
+    globalThis.focusChatInput?.();
 }
 """
 
@@ -121,18 +128,13 @@ function() {
 
 pdfview_js = """
 function() {
-    setTimeout(fullTextSearch(), 100);
+    fullTextSearch();
+    globalThis.revealPendingCitation?.();
 
     // Get all links and attach click event
     var links = document.getElementsByClassName("pdf-link");
     for (var i = 0; i < links.length; i++) {
         links[i].onclick = openModal;
-    }
-
-    // Get all citation links and attach click event
-    var links = document.querySelectorAll("a.citation");
-    for (var i = 0; i < links.length; i++) {
-        links[i].onclick = scrollToCitation;
     }
 
     var markmap_div = document.querySelector("div.markmap");
@@ -144,7 +146,7 @@ function() {
 
     // render the mindmap if the script tag is present
     if (mindmap_el_script) {
-        markmap.autoLoader.renderAll();
+        globalThis.markmap?.autoLoader?.renderAll?.();
     }
 
     setTimeout(() => {
@@ -196,8 +198,7 @@ function() {
 
 fetch_api_key_js = """
 function(_, __) {
-    api_key = getStorage('google_api_key', '');
-    console.log('session API key:', api_key);
+    const api_key = getStorage('google_api_key', '');
     return [api_key, _];
 }
 """
@@ -216,194 +217,192 @@ class ChatPage(BasePage):
         self._use_suggestion = gr.State(
             value=getattr(flowsettings, "KH_FEATURE_CHAT_SUGGESTION", False)
         )
-        self._info_panel_expanded = gr.State(value=True)
         self._command_state = gr.State(value=None)
         self._user_api_key = gr.Text(value="", visible=False)
 
     def on_building_ui(self):
-        with gr.Row():
+        with gr.Row(
+            elem_id="tnx-chat-workspace",
+            elem_classes=["tnx-demo"] if KH_DEMO_MODE else [],
+        ):
             self.state_chat = gr.State(STATE)
             self.state_retrieval_history = gr.State([])
             self.state_plot_history = gr.State([])
             self.state_plot_panel = gr.State(None)
             self.first_selector_choices = gr.State(None)
 
-            with gr.Column(scale=1, elem_id="conv-settings-panel") as self.conv_column:
-                self.chat_control = ConversationControl(self._app)
+            with gr.Column(scale=0, min_width=0, elem_id="conv-settings-panel"):
+                gr.HTML(SIDEBAR_HEADER_HTML)
+                if self._app.index_manager.indices:
+                    self.build_source_upload()
+                    self.build_source_scope()
 
-                for index_id, index in enumerate(self._app.index_manager.indices):
-                    index.selector = None
-                    index_ui = index.get_selector_component_ui()
-                    if not index_ui:
-                        # the index doesn't have a selector UI component
-                        continue
+                with gr.Accordion(
+                    "Conversations", open=False, elem_id="tnx-history"
+                ):
+                    self.chat_control = ConversationControl(self._app)
+                    if KH_DEMO_MODE:
+                        with gr.Accordion(label="Related papers", open=False):
+                            self.related_papers = gr.Markdown(elem_id="related-papers")
+                        self.hint_page = HintPage(self._app)
+                    else:
+                        self.report_issue = ReportIssue(self._app)
 
-                    index_ui.unrender()  # need to rerender later within Accordion
-                    is_first_index = index_id == 0
-                    index_name = index.name
+                gr.HTML(SIDEBAR_NAV_HTML, elem_id="tnx-sidebar-links")
 
-                    if KH_DEMO_MODE and is_first_index:
-                        index_name = "Select from Paper Collection"
-
-                    with gr.Accordion(
-                        label=index_name,
-                        open=is_first_index,
-                        elem_id=f"index-{index_id}",
-                    ):
-                        index_ui.render()
-                        gr_index = index_ui.as_gradio_component()
-
-                        # get the file selector choices for the first index
-                        if index_id == 0:
-                            self.first_selector_choices = index_ui.selector_choices
-                            self.first_indexing_url_fn = None
-
-                        if gr_index:
-                            if isinstance(gr_index, list):
-                                index.selector = tuple(
-                                    range(
-                                        len(self._indices_input),
-                                        len(self._indices_input) + len(gr_index),
-                                    )
-                                )
-                                index.default_selector = index_ui.default()
-                                self._indices_input.extend(gr_index)
-                            else:
-                                index.selector = len(self._indices_input)
-                                index.default_selector = index_ui.default()
-                                self._indices_input.append(gr_index)
-                        setattr(self, f"_index_{index.id}", index_ui)
-
-                self.chat_suggestion = ChatSuggestion(self._app)
-
-                if len(self._app.index_manager.indices) > 0:
-                    quick_upload_label = (
-                        "Quick Upload" if not KH_DEMO_MODE else "Or input new paper URL"
-                    )
-
-                    with gr.Accordion(label=quick_upload_label) as _:
-                        self.quick_file_upload_status = gr.Markdown()
-                        if not KH_DEMO_MODE:
-                            self.quick_file_upload = File(
-                                file_types=list(KH_DEFAULT_FILE_EXTRACTORS.keys()),
-                                file_count="multiple",
-                                container=True,
-                                show_label=False,
-                                elem_id="quick-file",
-                            )
-                        self.quick_urls = gr.Textbox(
-                            placeholder=(
-                                "Or paste URLs"
-                                if not KH_DEMO_MODE
-                                else "Paste Arxiv URLs\n(https://arxiv.org/abs/xxx)"
-                            ),
-                            lines=1,
-                            container=False,
-                            show_label=False,
-                            elem_id=(
-                                "quick-url" if not KH_DEMO_MODE else "quick-url-demo"
-                            ),
-                        )
-
-                if not KH_DEMO_MODE:
-                    self.report_issue = ReportIssue(self._app)
-                else:
-                    with gr.Accordion(label="Related papers", open=False):
-                        self.related_papers = gr.Markdown(elem_id="related-papers")
-
-                    self.hint_page = HintPage(self._app)
-
-            with gr.Column(scale=6, elem_id="chat-area"):
+            with gr.Column(scale=1, min_width=0, elem_id="chat-area"):
+                with gr.Row(elem_id="tnx-chat-heading"):
+                    gr.HTML(CHAT_TOOLBAR_HTML, elem_id="tnx-chat-toolbar")
+                    self.chat_control.btn_new.unrender()
+                    self.chat_control.btn_new.render()
                 if KH_DEMO_MODE:
                     self.paper_list = PaperListPage(self._app)
 
                 self.chat_panel = ChatPanel(self._app)
+                self.chat_suggestion = ChatSuggestion(self._app)
 
-                with gr.Accordion(
-                    label="Chat settings",
-                    elem_id="chat-settings-expand",
-                    open=False,
-                    visible=not KH_DEMO_MODE,
-                ) as self.chat_settings:
-                    with gr.Row(elem_id="quick-setting-labels"):
-                        gr.HTML("Reasoning method")
-                        gr.HTML(
-                            "Model", visible=not KH_DEMO_MODE and not KH_SSO_ENABLED
-                        )
-                        gr.HTML("Language")
+                with gr.Row(elem_id="tnx-chat-options"):
+                    self.build_chat_settings()
 
-                    with gr.Row():
-                        reasoning_setting = (
-                            self._app.default_settings.reasoning.settings["use"]
-                        )
-                        model_setting = self._app.default_settings.reasoning.options[
-                            "simple"
-                        ].settings["llm"]
-                        language_setting = (
-                            self._app.default_settings.reasoning.settings["lang"]
-                        )
-                        citation_setting = self._app.default_settings.reasoning.options[
-                            "simple"
-                        ].settings["highlight_citation"]
+            with gr.Column(scale=0, min_width=0, elem_id="chat-info-panel"):
+                gr.HTML(SOURCE_HEADER_HTML)
+                gr.HTML(SOURCE_EMPTY_HTML)
+                self.modal = gr.HTML("<div id='pdf-modal'></div>")
+                self.plot_panel = gr.Plot(visible=False, elem_id="tnx-source-plot")
+                self.info_panel = gr.HTML(elem_id="html-info-panel")
 
-                        self.reasoning_type = gr.Dropdown(
-                            choices=reasoning_setting.choices[:REASONING_LIMITS],
-                            value=reasoning_setting.value,
-                            container=False,
-                            show_label=False,
-                        )
-                        self.model_type = gr.Dropdown(
-                            choices=model_setting.choices,
-                            value=model_setting.value,
-                            container=False,
-                            show_label=False,
-                            visible=not KH_DEMO_MODE and not KH_SSO_ENABLED,
-                        )
-                        self.language = gr.Dropdown(
-                            choices=language_setting.choices,
-                            value=language_setting.value,
-                            container=False,
-                            show_label=False,
-                        )
-
-                        self.citation = gr.Dropdown(
-                            choices=citation_setting.choices,
-                            value=citation_setting.value,
-                            container=False,
-                            show_label=False,
-                            interactive=True,
-                            elem_id="citation-dropdown",
-                        )
-
-                        if not config("USE_LOW_LLM_REQUESTS", default=False, cast=bool):
-                            self.use_mindmap = gr.State(value=True)
-                            self.use_mindmap_check = gr.Checkbox(
-                                label="Mindmap (on)",
-                                container=False,
-                                elem_id="use-mindmap-checkbox",
-                                value=True,
-                            )
-                        else:
-                            self.use_mindmap = gr.State(value=False)
-                            self.use_mindmap_check = gr.Checkbox(
-                                label="Mindmap (off)",
-                                container=False,
-                                elem_id="use-mindmap-checkbox",
-                                value=False,
-                            )
-
-            with gr.Column(
-                scale=INFO_PANEL_SCALES[False], elem_id="chat-info-panel"
-            ) as self.info_column:
-                with gr.Accordion(
-                    label="Information panel", open=True, elem_id="info-expand"
-                ):
-                    self.modal = gr.HTML("<div id='pdf-modal'></div>")
-                    self.plot_panel = gr.Plot(visible=False)
-                    self.info_panel = gr.HTML(elem_id="html-info-panel")
+            gr.HTML(
+                '<div id="tnx-drawer-backdrop" hidden></div>',
+                elem_id="tnx-drawer-scrim",
+            )
 
         self.followup_questions = self.chat_suggestion.examples
         self.followup_questions_ui = self.chat_suggestion.accordion
+
+    def build_source_scope(self):
+        with gr.Column(elem_id="tnx-document-scope"):
+            for index_id, index in enumerate(self._app.index_manager.indices):
+                index.selector = None
+                index_ui = index.get_selector_component_ui()
+                if not index_ui:
+                    continue
+
+                index_ui.unrender()
+                is_first_index = index_id == 0
+                index_name = index.name
+
+                if KH_DEMO_MODE and is_first_index:
+                    index_name = "Select from Paper Collection"
+
+                with gr.Accordion(
+                    label=index_name,
+                    open=is_first_index,
+                    elem_id=f"index-{index_id}",
+                ):
+                    index_ui.render()
+                    gr_index = index_ui.as_gradio_component()
+
+                    if is_first_index:
+                        if not KH_DEMO_MODE:
+                            gr.HTML(
+                                '<p class="tnx-library-empty">'
+                                + t(
+                                    "Add a source to start asking questions.",
+                                    "Thêm nguồn để hỏi về tài liệu.",
+                                )
+                                + "</p>"
+                            )
+                        self.first_selector_choices = index_ui.selector_choices
+                        self.first_indexing_url_fn = None
+
+                    if gr_index:
+                        if isinstance(gr_index, list):
+                            start = len(self._indices_input)
+                            index.selector = tuple(range(start, start + len(gr_index)))
+                            self._indices_input.extend(gr_index)
+                        else:
+                            index.selector = len(self._indices_input)
+                            self._indices_input.append(gr_index)
+                        index.default_selector = index_ui.default()
+                    setattr(self, f"_index_{index.id}", index_ui)
+
+    def build_source_upload(self):
+        with gr.Accordion(
+            "Add sources" if not KH_DEMO_MODE else "Or input new paper URL",
+            open=False,
+            elem_id="tnx-source-upload",
+        ):
+            self.quick_file_upload_status = gr.Markdown()
+            if not KH_DEMO_MODE:
+                self.quick_file_upload = File(
+                    file_types=list(KH_DEFAULT_FILE_EXTRACTORS.keys()),
+                    file_count="multiple",
+                    container=True,
+                    show_label=False,
+                    elem_id="quick-file",
+                )
+            self.quick_urls = gr.Textbox(
+                label="Document URLs",
+                placeholder=(
+                    "Paste a document URL…"
+                    if not KH_DEMO_MODE
+                    else "Paste Arxiv URLs\n(https://arxiv.org/abs/xxx)"
+                ),
+                lines=1,
+                container=False,
+                elem_id="quick-url" if not KH_DEMO_MODE else "quick-url-demo",
+            )
+
+    def build_chat_settings(self):
+        with gr.Accordion(
+            label="Chat settings",
+            elem_id="chat-settings-expand",
+            open=False,
+            visible=not KH_DEMO_MODE,
+        ) as self.chat_settings:
+            with gr.Row():
+                reasoning = self._app.default_settings.reasoning
+                reasoning_setting = reasoning.settings["use"]
+                simple_settings = reasoning.options["simple"].settings
+                language_setting = reasoning.settings["lang"]
+                citation_setting = simple_settings["highlight_citation"]
+
+                self.reasoning_type = gr.Dropdown(
+                    label="Reasoning method",
+                    choices=reasoning_setting.choices[:REASONING_LIMITS],
+                    value=reasoning_setting.value,
+                    container=False,
+                )
+                self.model_type = gr.Dropdown(
+                    label="Model",
+                    choices=simple_settings["llm"].choices,
+                    value=simple_settings["llm"].value,
+                    container=False,
+                    visible=not KH_DEMO_MODE and not KH_SSO_ENABLED,
+                )
+                self.language = gr.Dropdown(
+                    label="Answer language",
+                    choices=language_setting.choices,
+                    value=language_setting.value,
+                    container=False,
+                )
+                self.citation = gr.Dropdown(
+                    label="Citation style",
+                    choices=citation_setting.choices,
+                    value=citation_setting.value,
+                    container=False,
+                    interactive=True,
+                )
+
+            mindmap_enabled = not config(
+                "USE_LOW_LLM_REQUESTS", default=False, cast=bool
+            )
+            self.use_mindmap = gr.State(value=mindmap_enabled)
+            self.use_mindmap_check = gr.Checkbox(
+                label="Create Mindmap",
+                container=False,
+                value=mindmap_enabled,
+            )
 
     def _json_to_plot(self, json_dict: dict | None):
         if json_dict:
@@ -551,18 +550,6 @@ class ChatPage(BasePage):
                 ],
                 concurrency_limit=20,
             )
-
-        self.chat_control.btn_info_expand.click(
-            fn=lambda is_expanded: (
-                gr.update(scale=INFO_PANEL_SCALES[is_expanded]),
-                not is_expanded,
-            ),
-            inputs=self._info_panel_expanded,
-            outputs=[self.info_column, self._info_panel_expanded],
-        )
-        self.chat_control.btn_chat_expand.click(
-            fn=None, inputs=None, js="function() {toggleChatColumn();}"
-        )
 
         if KH_DEMO_MODE:
             self.chat_control.btn_demo_logout.click(
@@ -819,9 +806,9 @@ class ChatPage(BasePage):
             outputs=[self._reasoning_type],
         )
         self.use_mindmap_check.change(
-            lambda x: (x, gr.update(label="Mindmap " + ("(on)" if x else "(off)"))),
+            fn=lambda enabled: enabled,
             inputs=[self.use_mindmap_check],
-            outputs=[self.use_mindmap, self.use_mindmap_check],
+            outputs=[self.use_mindmap],
             show_progress="hidden",
         )
 
@@ -1321,6 +1308,12 @@ class ChatPage(BasePage):
             has_selected_files=self._has_selected_files(user_id, *selecteds),
             default_question=DEFAULT_QUESTION,
         )
+        language_mode = (
+            settings.get("reasoning.lang", AUTO_LANGUAGE)
+            if language in (DEFAULT_SETTING, None)
+            else language
+        )
+        answer_language = resolve_question_language(language_mode, llm_query)
 
         queue: asyncio.Queue[Optional[dict]] = asyncio.Queue()
 
@@ -1331,7 +1324,7 @@ class ChatPage(BasePage):
             llm_type,
             use_mind_map,
             use_citation,
-            language,
+            answer_language,
             chat_state,
             command_state,
             user_id,
@@ -1435,6 +1428,15 @@ class ChatPage(BasePage):
             else settings["reasoning.lang"]
         )
         if use_suggestion:
+            if chat_history:
+                question = prepare_llm_query(
+                    chat_history[-1][0],
+                    has_selected_files=False,
+                    default_question="",
+                )
+                target_language = resolve_question_language(
+                    target_language, question
+                )
             suggest_pipeline = SuggestFollowupQuesPipeline()
             suggest_pipeline.lang = SUPPORTED_LANGUAGE_MAP.get(
                 target_language, "English"

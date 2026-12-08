@@ -145,7 +145,7 @@ light_mode = dict(
 
 class Kotaemon(Soft):
     """
-    Official theme of Kotaemon.
+    Official theme of TriNexis-AI.
     Public version: https://huggingface.co/spaces/lone17/kotaemon
     """
 

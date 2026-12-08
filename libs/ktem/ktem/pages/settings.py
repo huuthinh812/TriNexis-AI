@@ -118,13 +118,16 @@ class SettingsPage(BasePage):
         self.on_building_ui()
 
     def on_building_ui(self):
-        if not KH_SSO_ENABLED:
-            self.setting_save_btn = gr.Button(
-                "Save & Close",
-                variant="primary",
-                elem_classes=["right-button"],
-                elem_id="save-setting-btn",
-            )
+        with gr.Row(elem_classes=["tnx-page-heading"]):
+            gr.HTML('<h1 class="tnx-page-title">Settings</h1>')
+            if not KH_SSO_ENABLED:
+                self.setting_save_btn = gr.Button(
+                    "Save & Close",
+                    variant="primary",
+                    scale=0,
+                    min_width=0,
+                    elem_id="save-setting-btn",
+                )
         if self._app.f_user_management:
             with gr.Tab("User settings"):
                 self.user_tab()

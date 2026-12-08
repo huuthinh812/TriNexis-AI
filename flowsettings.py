@@ -4,7 +4,7 @@ from inspect import currentframe, getframeinfo
 from pathlib import Path
 
 from decouple import config
-from ktem.utils.lang import SUPPORTED_LANGUAGE_MAP
+from ktem.utils.lang import ANSWER_LANGUAGE_CHOICES, AUTO_LANGUAGE
 from theflow.settings.default import *  # noqa
 
 cur_frame = currentframe()
@@ -15,6 +15,7 @@ this_dir = Path(this_file).parent
 
 # change this if your app use a different name
 KH_PACKAGE_NAME = "kotaemon_app"
+KH_APP_NAME = "TriNexis-AI"
 
 KH_APP_VERSION = config("KH_APP_VERSION", None)
 if not KH_APP_VERSION:
@@ -342,8 +343,8 @@ SETTINGS_REASONING = {
     },
     "lang": {
         "name": "Language",
-        "value": "en",
-        "choices": [(lang, code) for code, lang in SUPPORTED_LANGUAGE_MAP.items()],
+        "value": AUTO_LANGUAGE,
+        "choices": ANSWER_LANGUAGE_CHOICES,
         "component": "dropdown",
     },
     "max_context_length": {

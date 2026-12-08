@@ -17,7 +17,7 @@ BASE_PATH = os.environ.get("GR_FILE_ROOT_PATH", "")
 
 
 class BaseApp:
-    """The main app of Kotaemon
+    """The main app of TriNexis-AI
 
     The main application contains app-level information:
         - setting state
@@ -39,7 +39,7 @@ class BaseApp:
 
     def __init__(self):
         self.dev_mode = getattr(settings, "KH_MODE", "") == "dev"
-        self.app_name = getattr(settings, "KH_APP_NAME", "Kotaemon")
+        self.app_name = getattr(settings, "KH_APP_NAME", "TriNexis-AI")
         self.app_version = getattr(settings, "KH_APP_VERSION", "")
         self.f_user_management = getattr(settings, "KH_FEATURE_USER_MANAGEMENT", False)
         self._theme = KotaemonTheme()
@@ -58,8 +58,18 @@ class BaseApp:
                 "PDFJS_PREBUILT_DIR",
                 pdf_js_dist_dir,
             ).replace("GR_FILE_ROOT_PATH", BASE_PATH)
+            pdfjs_viewer = Path(PDFJS_PREBUILT_DIR) / "web" / "viewer.html"
+            self._pdf_view_js = self._pdf_view_js.replace(
+                "TNX_PDFJS_AVAILABLE", "true" if pdfjs_viewer.is_file() else "false"
+            )
         with (dir_assets / "js" / "svg-pan-zoom.min.js").open() as fi:
             self._svg_js = fi.read()
+        # EN/VI switch for interface labels
+        with (dir_assets / "js" / "i18n.js").open(encoding="utf-8") as fi:
+            self._i18n_js = fi.read()
+        # TriNexis-AI design layer, injected in <head> so Gradio does not rescope it
+        with (dir_assets / "css" / "trinexis.css").open(encoding="utf-8") as fi:
+            self._brand_css = fi.read()
 
         self._favicon = str(dir_assets / "img" / "favicon.svg")
 
@@ -184,16 +194,27 @@ class BaseApp:
         </script>
         """
         external_js = (
-            "<script type='module' "
+            "<script type='module' async "
             "src='https://cdn.skypack.dev/pdfjs-viewer-element'>"
             "</script>"
-            "<script type='module' "
-            "src='https://cdnjs.cloudflare.com/ajax/libs/tributejs/5.1.3/tribute.min.js'>"  # noqa
-            f"{markmap_js}"
-            "<script src='https://cdn.jsdelivr.net/npm/markmap-autoloader@0.16'></script>"  # noqa
-            "<script src='https://cdn.jsdelivr.net/npm/minisearch@7.1.1/dist/umd/index.min.js'></script>"  # noqa
+            "<script id='tnx-tribute-script' async src='"
+            "https://cdnjs.cloudflare.com/ajax/libs/tributejs/5.1.3/tribute.min.js'>"
             "</script>"
-            "<link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/tributejs/5.1.3/tribute.css'/>"  # noqa
+            f"{markmap_js}"
+            "<script async src='https://cdn.jsdelivr.net/npm/markmap-autoloader@0.16'>"
+            "</script>"
+            "<script async "
+            "src='https://cdn.jsdelivr.net/npm/minisearch@7.1.1/dist/umd/index.min.js'>"
+            "</script>"
+            "<link rel='stylesheet' media='print' onload=\"this.media='all'\" "
+            "href='https://cdnjs.cloudflare.com/ajax/libs/tributejs/5.1.3/tribute.css'>"
+            f"<script>{self._i18n_js}</script>"
+            "<link rel='preconnect' href='https://fonts.googleapis.com'>"
+            "<link rel='preconnect' href='https://fonts.gstatic.com' crossorigin>"
+            "<link rel='stylesheet' media='print' onload=\"this.media='all'\" "
+            "href='https://fonts.googleapis.com/css2?"
+            "family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap'>"
+            f"<style>{self._brand_css}</style>"
         )
 
         with gr.Blocks(
@@ -251,7 +272,7 @@ class BaseApp:
 
 
 class BasePage:
-    """The logic of the Kotaemon app"""
+    """The logic of the TriNexis-AI app"""
 
     public_events: list[str] = []
 

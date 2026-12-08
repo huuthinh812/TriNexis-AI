@@ -18,7 +18,7 @@ class SuggestFollowupQuesPipeline(BaseComponent):
         "These questions should be simple, very concise, "
         "and designed to guide the conversation further. "
         "Respond in JSON format with 'questions' key. "
-        "Answer using the language {lang} same as the question. "
+        "Write the follow-up questions in {lang}. "
     )
     prompt_template: str = SUGGEST_QUESTIONS_PROMPT_TEMPLATE
     extra_prompt: str = """Example of valid response:

@@ -55,21 +55,16 @@ class SetupPage(BasePage):
         self.on_building_ui()
 
     def on_building_ui(self):
-        gr.Markdown(f"# Welcome to {self._app.app_name} first setup!")
+        gr.HTML('<h1 class="tnx-page-title">Set up TriNexis-AI</h1>')
         self.radio_model = gr.Radio(
             [
-                ("Cohere API (*free registration*) - recommended", "cohere"),
-                ("Google API (*free registration*)", "google"),
-                ("OpenAI API (for GPT-based models)", "openai"),
-                ("Local LLM (for completely *private RAG*)", "ollama"),
+                ("Cohere", "cohere"),
+                ("Google", "google"),
+                ("OpenAI", "openai"),
+                ("Ollama (local)", "ollama"),
             ],
             label="Select your model provider",
             value="cohere",
-            info=(
-                "Note: You can change this later. "
-                "If you are not sure, go with the first option "
-                "which fits most normal users."
-            ),
             interactive=True,
         )
 
@@ -81,7 +76,10 @@ class SetupPage(BasePage):
                 )
             )
             self.openai_api_key = gr.Textbox(
-                show_label=False, placeholder="OpenAI API Key"
+                label="OpenAI API Key",
+                type="password",
+                show_label=False,
+                placeholder="OpenAI API Key",
             )
 
         with gr.Column(visible=True) as self.cohere_option:
@@ -93,7 +91,10 @@ class SetupPage(BasePage):
                 )
             )
             self.cohere_api_key = gr.Textbox(
-                show_label=False, placeholder="Cohere API Key"
+                label="Cohere API Key",
+                type="password",
+                show_label=False,
+                placeholder="Cohere API Key",
             )
 
         with gr.Column(visible=False) as self.google_option:
@@ -105,7 +106,10 @@ class SetupPage(BasePage):
                 )
             )
             self.google_api_key = gr.Textbox(
-                show_label=False, placeholder="Google API Key"
+                label="Google API Key",
+                type="password",
+                show_label=False,
+                placeholder="Google API Key",
             )
 
         with gr.Column(visible=False) as self.ollama_option:
@@ -132,9 +136,7 @@ class SetupPage(BasePage):
 
         with gr.Row():
             self.btn_finish = gr.Button("Proceed", variant="primary")
-            self.btn_skip = gr.Button(
-                "I am an advance user. Skip this.", variant="stop"
-            )
+            self.btn_skip = gr.Button("Skip setup", variant="secondary")
 
     def on_register_events(self):
         onFirstSetupComplete = gr.on(

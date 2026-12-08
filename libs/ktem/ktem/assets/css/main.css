@@ -27,25 +27,6 @@ footer {
   height: 100% !important; */
 }
 
-/* styling for header bar */
-.header-bar {
-  background-color: transparent;
-  margin: 0px 0px 20px;
-  overflow-x: scroll;
-  display: block !important;
-  text-wrap: nowrap;
-  border: none;
-}
-.header-bar button.selected {
-  border: none;
-
-  /* an alternative header bar style with rounded background */
-  /* background-color: var(--background-fill-primary);
-  border: 4px solid transparent;
-  border-radius: var(--radius-lg);
-  background-clip: padding-box; */
-}
-
 /* selected buttons have highlighted text */
 button.selected {
   color: var(--block-label-text-color);
@@ -84,45 +65,6 @@ button.selected {
   margin: 0 auto !important;
 }
 
-#main-chat-bot {
-  background: var(--background-fill-primary);
-  flex: auto;
-}
-
-#chat-area {
-  height: var(--main-area-height) !important;
-  column-gap: 2px !important;
-}
-
-#chat-info-panel {
-  max-height: var(--main-area-height) !important;
-  overflow: auto !important;
-  transition: all 0.4s;
-}
-
-body.dark #chat-info-panel figure>img{
-  filter: invert(100%);
-}
-
-#conv-settings-panel {
-  max-height: var(--main-area-height) !important;
-  flex-wrap: unset;
-  overflow-y: scroll !important;
-  position: sticky;
-  column-gap: 2px !important;
-  scrollbar-width: none;
-  /* Firefox */
-  -ms-overflow-style: none;
-  /* Internet Explorer 10+ */
-  transition: all 0.3s;
-}
-
-#conv-settings-panel::-webkit-scrollbar {
-  /* WebKit */
-  width: 0;
-  height: 0;
-}
-
 td {
   /* Fix for Firefox Gradio table overflow display */
   overflow: hidden;
@@ -130,10 +72,6 @@ td {
 
 .setting-answer-mode-description {
   margin: 5px 5px 2px !important;
-}
-
-.message-buttons-right {
-  display: none !important;
 }
 
 mark {
@@ -192,76 +130,13 @@ mark {
   display: block !important;
 }
 
-#toggle-dark-button {
-  position: fixed;
-  top: 6px;
-  right: 30px;
-}
-
-#info-expand-button {
-  position: absolute;
-  top: 6px;
-  right: 15px;
-}
-
 /* prevent overflow of html info panel */
 #html-info-panel {
   overflow-x: auto !important;
 }
 
-#chat-expand-button {
-  position: absolute;
-  top: 6px;
-  right: -10px;
-  z-index: 1;
-}
-
-#save-setting-btn {
-  width: 150px;
-  height: 30px;
-  min-width: 100px !important;
-}
-
-#quick-setting-labels {
-  margin-top: 5px;
-  margin-bottom: -10px;
-}
-
-#use-mindmap-checkbox {
-  position: absolute;
-  width: 110px;
-  top: 10px;
-  right: 25px;
-}
-
-#citation-dropdown {
-  width: min(25%, 100px);
-  position: absolute;
-  top: 2px;
-  left: 120px;
-  height: 35px;
-}
-
-#quick-url textarea {
-  resize: none;
-  background: transparent;
-  margin-top: 0px;
-}
-
-#quick-url textarea::placeholder {
-  text-align: center;
-}
-
-#quick-file {
-  height: 110px;
-}
-
 span.icon {
   color: #cecece;
-}
-
-.upload-button {
-  display: none;
 }
 
 .scrollable {

@@ -17,6 +17,7 @@ class ResourcesTab(BasePage):
         self.on_building_ui()
 
     def on_building_ui(self):
+        gr.HTML('<h1 class="tnx-page-title">Resources</h1>')
         with gr.Tab("Index Collections") as self.index_management_tab:
             self.index_management = IndexManagement(self._app)
 
